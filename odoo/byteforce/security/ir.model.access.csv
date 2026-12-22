@@ -1,0 +1,15 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_device_user,device user,model_byteforce_device,base.group_portal,1,1,1,0
+access_guide_public,guide public,model_byteforce_guide,base.group_public,1,0,0,0
+access_center_public,center public,model_byteforce_center,base.group_public,1,0,0,0
+access_diagnosis_user,diagnosis user,model_byteforce_diagnosis,base.group_portal,1,1,1,0
+access_request_user,request user,model_byteforce_repair_request,base.group_portal,1,1,1,0
+access_review_user,review user,model_byteforce_review,base.group_portal,1,0,1,0
+access_message_user,message user,model_byteforce_request_message,base.group_portal,1,0,1,0
+access_device_manager,device manager,model_byteforce_device,base.group_user,1,1,1,1
+access_guide_manager,guide manager,model_byteforce_guide,base.group_user,1,1,1,1
+access_center_manager,center manager,model_byteforce_center,base.group_user,1,1,1,1
+access_diagnosis_manager,diagnosis manager,model_byteforce_diagnosis,base.group_user,1,1,1,1
+access_request_manager,request manager,model_byteforce_repair_request,base.group_user,1,1,1,1
+access_review_manager,review manager,model_byteforce_review,base.group_user,1,1,1,1
+access_message_manager,message manager,model_byteforce_request_message,base.group_user,1,1,1,1

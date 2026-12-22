@@ -1,0 +1,14 @@
+<odoo>
+ <record id="seq_repair" model="ir.sequence"><field name="name">ByteForce Repair</field><field name="code">byteforce.repair.request</field><field name="prefix">BF-</field><field name="padding">5</field></record>
+ <record id="view_request_tree" model="ir.ui.view"><field name="name">byteforce.request.tree</field><field name="model">byteforce.repair.request</field><field name="arch" type="xml"><tree><field name="name"/><field name="partner_id"/><field name="center_id"/><field name="state"/></tree></field></record>
+ <record id="view_request_form" model="ir.ui.view"><field name="name">byteforce.request.form</field><field name="model">byteforce.repair.request</field><field name="arch" type="xml"><form><sheet><group><field name="name"/><field name="partner_id"/><field name="center_id"/><field name="diagnosis_id"/><field name="device_id"/><field name="appointment"/><field name="state"/></group><field name="description"/></sheet><div class="oe_chatter"><field name="message_ids"/></div></form></field></record>
+ <record id="action_requests" model="ir.actions.act_window"><field name="name">Repair Requests</field><field name="res_model">byteforce.repair.request</field><field name="view_mode">tree,form</field></record>
+ <record id="action_guides" model="ir.actions.act_window"><field name="name">Repair Guides</field><field name="res_model">byteforce.guide</field><field name="view_mode">tree,form</field></record>
+ <record id="action_centers" model="ir.actions.act_window"><field name="name">Centers</field><field name="res_model">byteforce.center</field><field name="view_mode">tree,form</field></record>
+ <record id="action_diagnoses" model="ir.actions.act_window"><field name="name">Diagnoses</field><field name="res_model">byteforce.diagnosis</field><field name="view_mode">tree,form</field></record>
+ <menuitem id="menu_root" name="ByteForce"/>
+ <menuitem id="menu_requests" name="Requests" parent="menu_root" action="action_requests"/>
+ <menuitem id="menu_guides" name="Guides" parent="menu_root" action="action_guides"/>
+ <menuitem id="menu_centers" name="Centers" parent="menu_root" action="action_centers"/>
+ <menuitem id="menu_diagnoses" name="Diagnoses" parent="menu_root" action="action_diagnoses"/>
+</odoo>
