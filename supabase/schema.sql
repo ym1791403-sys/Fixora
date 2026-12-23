@@ -302,3 +302,11 @@ create policy "Allow participants read request_messages" on public.request_messa
 create policy "Allow participants insert request_messages" on public.request_messages for insert with check (
   sender_id = auth.uid() and exists (select 1 from public.repair_requests r where r.id = request_messages.request_id and (r.user_id = auth.uid() or r.technician_id = auth.uid()))
 );
+
+-- 13. Payment method/status on repair requests (see migrations/20261223000000_request_payment.sql)
+alter table public.repair_requests
+  add column if not exists payment_method text,
+  add column if not exists payment_status text default 'unpaid',
+  add column if not exists payment_amount numeric,
+  add column if not exists payment_reference text,
+  add column if not exists payment_updated_at timestamp with time zone;

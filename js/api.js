@@ -371,6 +371,18 @@ class ApiClient {
     return (res && res.message) || res;
   }
 
+  // Payment method/status. No gateway is configured yet: card/wallet are
+  // recorded as pending only; cash receipt is confirmed by the technician.
+  async getRequestPayment(reqId) {
+    this.requireLogin();
+    return await this._adminRequest(`/requests/${encodeURIComponent(reqId)}/payment`, "GET", null);
+  }
+
+  async setRequestPayment(reqId, payload) {
+    this.requireLogin();
+    return await this._adminRequest(`/requests/${encodeURIComponent(reqId)}/payment`, "POST", null, payload);
+  }
+
   async updateRequestStatus(reqId, newStatus, updates = {}) {
     this.requireLogin();
     if (window.SupabaseBridge && window.SupabaseBridge.isReady()) {

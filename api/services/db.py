@@ -8,6 +8,7 @@ Never fabricates fallback or dummy records. Raises DatabaseUnavailableError (HTT
 """
 
 import os
+import re
 import json
 import time
 import urllib.request
@@ -290,9 +291,22 @@ def search_repair_guides(
         else:
             params["difficulty"] = f"ilike.{difficulty.strip()}"
     if query:
-        # Search title or device_model
-        clean_q = query.strip()
-        params["or"] = f"(title.ilike.%{clean_q}%,device_model.ilike.%{clean_q}%,component.ilike.%{clean_q}%)"
+        # Tokenized search: every meaningful word may match title/model/component.
+        # Whole-phrase substring search missed real guides (e.g. "iPhone 13 screen"
+        # never appears verbatim in one field), so match per token and let the
+        # service layer rank by relevance. Strip PostgREST or() metacharacters.
+        tokens = []
+        for tok in re.split(r"[^0-9A-Za-z\u0600-\u06FF]+", query.strip().lower()):
+            if len(tok) >= 2 and tok not in tokens:
+                tokens.append(tok)
+        tokens = tokens[:6]
+        if tokens:
+            clauses = []
+            for tok in tokens:
+                clauses.append(f"title.ilike.%{tok}%")
+                clauses.append(f"device_model.ilike.%{tok}%")
+                clauses.append(f"component.ilike.%{tok}%")
+            params["or"] = "(" + ",".join(clauses) + ")"
 
     rows = postgrest_request("repair_guides", params)
     return {

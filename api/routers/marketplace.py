@@ -301,3 +301,229 @@ async def submit_request_review(request: Request, req_id: str) -> Dict[str, Any]
         raise
     except DatabaseUnavailableError as e:
         raise HTTPException(status_code=503, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# Centers directory (item: more centers outside Fayoum, real reviews only)
+# Approved technicians/centers from every governorate, searchable by name,
+# city, address or specialization. Ratings come only from real reviewed
+# repair requests; centers with no reviews report 0 / "new", never invented.
+# ---------------------------------------------------------------------------
+@router.get("/api/marketplace/centers")
+@router.get("/api/v1/marketplace/centers")
+def list_centers(
+    q: Optional[str] = Query(None, description="Search name, business, city, address, specialization"),
+    city: Optional[str] = Query(None, description="City / governorate filter (Arabic or English)"),
+    kind: Optional[str] = Query(None, description="CENTER or TECHNICIAN"),
+    sort: str = Query("rating", description="rating | reviews | name"),
+    limit: int = Query(60, ge=1, le=200),
+) -> Dict[str, Any]:
+    try:
+        rows = postgrest_request(
+            "technicians",
+            {"select": "id,name,business_name,kind,city,address,lat,lng,phone,specializations,"
+                       "bio,working_hours,experience_years,home_service,rating,reviews_count,status",
+             "status": "eq.approved", "limit": "500"},
+            use_service_role=True,
+        ) or []
+    except DatabaseUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+    # Real review aggregation from reviewed repair requests.
+    review_stats: Dict[Any, Dict[str, float]] = {}
+    try:
+        reviewed = postgrest_request(
+            "repair_requests",
+            {"select": "tech_profile_id,rating", "reviewed": "eq.true", "limit": "1000"},
+            use_service_role=True,
+        ) or []
+        for r in reviewed:
+            tid = r.get("tech_profile_id")
+            try:
+                rating = float(r.get("rating"))
+            except (TypeError, ValueError):
+                continue
+            if tid is None or not (1 <= rating <= 5):
+                continue
+            st = review_stats.setdefault(tid, {"sum": 0.0, "count": 0})
+            st["sum"] += rating
+            st["count"] += 1
+    except DatabaseUnavailableError:
+        review_stats = {}
+
+    q_low = (q or "").strip().lower()
+    city_low = (city or "").strip().lower()
+    kind_up = (kind or "").strip().upper()
+    centers: List[Dict[str, Any]] = []
+    cities_seen = set()
+    for t in rows:
+        if t.get("city"):
+            cities_seen.add(str(t["city"]).strip())
+        if kind_up in ("CENTER", "TECHNICIAN") and str(t.get("kind") or "TECHNICIAN").upper() != kind_up:
+            continue
+        if city_low and city_low not in ("all",) and city_low not in str(t.get("city") or "").lower():
+            continue
+        hay = " ".join(str(t.get(k) or "") for k in
+                       ("name", "business_name", "city", "address", "specializations")).lower()
+        if q_low and not all(tok in hay for tok in q_low.split()):
+            continue
+        stats = review_stats.get(t.get("id"))
+        if stats and stats["count"]:
+            avg = round(stats["sum"] / stats["count"], 2)
+            count = int(stats["count"])
+        else:
+            avg = float(t.get("rating") or 0)
+            count = int(t.get("reviews_count") or 0)
+        centers.append({
+            **t,
+            "average_rating": avg,
+            "reviews_count_real": count,
+            "is_new": count == 0,
+        })
+
+    if sort == "reviews":
+        centers.sort(key=lambda c: (-c["reviews_count_real"], -c["average_rating"]))
+    elif sort == "name":
+        centers.sort(key=lambda c: str(c.get("business_name") or c.get("name") or "").lower())
+    else:
+        centers.sort(key=lambda c: (-c["average_rating"], -c["reviews_count_real"]))
+
+    return {
+        "count": len(centers),
+        "cities": sorted(cities_seen),
+        "centers": centers[:limit],
+        "note": "Approved centers only; ratings from real reviewed requests, no seeded data.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Payment method + status (no gateway configured yet)
+# The customer chooses how they will pay; the amount always comes from the
+# request itself (final_cost, else estimate), never from the client. Card /
+# wallet stay "pending" until a real payment provider (e.g. Paymob/Fawry)
+# is configured with server-side keys and webhooks. Cash can be confirmed
+# as received by the assigned technician (or admin) only.
+# Requires supabase/migrations/20261223000000_request_payment.sql.
+# ---------------------------------------------------------------------------
+_PAYMENT_METHODS = {"cash", "card", "wallet", "bank_transfer"}
+
+
+def _load_request_for_payment(req_id: str) -> Dict[str, Any]:
+    if not admin_mod._is_valid_request_id(req_id):
+        raise HTTPException(status_code=404, detail="Repair request not found.")
+    rows = postgrest_request(
+        "repair_requests", {"select": "*", "id": f"eq.{req_id}"}, use_service_role=True
+    ) or []
+    if not rows:
+        raise HTTPException(status_code=404, detail="Repair request not found.")
+    return rows[0]
+
+
+def _payment_view(row: Dict[str, Any]) -> Dict[str, Any]:
+    amount = row.get("payment_amount")
+    if amount is None:
+        amount = row.get("final_cost") if row.get("final_cost") is not None else row.get("estimate")
+    return {
+        "request_id": row.get("id"),
+        "payment_method": row.get("payment_method"),
+        "payment_status": row.get("payment_status") or "unpaid",
+        "payment_amount_egp": amount,
+        "payment_reference": row.get("payment_reference"),
+        "gateway_configured": False,
+        "note_ar": "الدفع الإلكتروني بالبطاقة/المحفظة لم يُفعَّل بعد (لا توجد بوابة دفع مربوطة)؛ اختيار الطريقة يسجلها كقيد الانتظار فقط.",
+        "note_en": "Card/wallet gateway is not configured yet; choosing a method only records it as pending.",
+    }
+
+
+@router.get("/api/requests/{req_id}/payment")
+@router.get("/api/v1/requests/{req_id}/payment")
+def get_request_payment(request: Request, req_id: str) -> Dict[str, Any]:
+    user = admin_mod._verify_supabase_bearer_user(request)
+    try:
+        row = _load_request_for_payment(req_id)
+    except DatabaseUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    uid = str(user.get("id") or "")
+    email = str(user.get("email") or "").strip().lower()
+    if uid not in (str(row.get("user_id") or ""), str(row.get("technician_id") or "")) \
+            and email != admin_mod.EXCLUSIVE_ADMIN_EMAIL:
+        raise HTTPException(status_code=403, detail="Only the request customer, its technician, or the admin can view payment.")
+    return _payment_view(row)
+
+
+@router.post("/api/requests/{req_id}/payment")
+@router.post("/api/v1/requests/{req_id}/payment")
+async def set_request_payment(request: Request, req_id: str) -> Dict[str, Any]:
+    """Customer chooses payment method; technician/admin confirms cash receipt."""
+    user = admin_mod._verify_supabase_bearer_user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=422, detail="Invalid JSON body.")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="Invalid JSON object payload.")
+    action = str(body.get("action") or "choose_method").strip().lower()
+    try:
+        row = _load_request_for_payment(req_id)
+        uid = str(user.get("id") or "")
+        email = str(user.get("email") or "").strip().lower()
+        is_admin = email == admin_mod.EXCLUSIVE_ADMIN_EMAIL
+        is_customer = uid == str(row.get("user_id") or "")
+        is_tech = uid == str(row.get("technician_id") or "")
+
+        if action == "choose_method":
+            if not (is_customer or is_admin):
+                raise HTTPException(status_code=403, detail="Only the request customer can choose the payment method.")
+            method = str(body.get("method") or "").strip().lower()
+            if method not in _PAYMENT_METHODS:
+                raise HTTPException(status_code=422, detail="method must be cash, card, wallet or bank_transfer.")
+            if str(row.get("payment_status") or "") == "paid":
+                raise HTTPException(status_code=409, detail="This request is already marked paid.")
+            amount = row.get("final_cost") if row.get("final_cost") is not None else row.get("estimate")
+            patch = {
+                "payment_method": method,
+                "payment_status": "pending",
+                "payment_amount": amount,
+                "payment_updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        elif action == "confirm_received":
+            if not (is_tech or is_admin):
+                raise HTTPException(status_code=403, detail="Only the assigned technician or admin can confirm receipt.")
+            method = str(row.get("payment_method") or "")
+            if method != "cash" and not is_admin:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only cash receipt can be confirmed manually; card/wallet need the payment gateway webhook.",
+                )
+            patch = {
+                "payment_status": "paid",
+                "payment_reference": str(body.get("reference") or "cash-received")[:120],
+                "payment_updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        else:
+            raise HTTPException(status_code=422, detail="action must be choose_method or confirm_received.")
+
+        history = list(row.get("history") or []) if isinstance(row.get("history"), list) else []
+        history.append({
+            "at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+            "old": row.get("status"), "new": row.get("status"),
+            "actor": email or uid,
+            "note": ("اختيار طريقة الدفع: " + patch.get("payment_method", "")) if action == "choose_method"
+                    else "تأكيد استلام الدفع",
+        })
+        patch["history"] = history
+        updated = postgrest_request(
+            "repair_requests", params={"id": f"eq.{req_id}"}, method="PATCH", body=patch,
+            headers_extra={"Prefer": "return=representation"}, use_service_role=True,
+        )
+        updated_row = updated[0] if isinstance(updated, list) and updated else {**row, **patch}
+        return _payment_view(updated_row)
+    except HTTPException:
+        raise
+    except DatabaseUnavailableError as e:
+        # Most likely the payment migration has not been run yet.
+        raise HTTPException(
+            status_code=503,
+            detail="Payment storage unavailable. Run supabase/migrations/"
+                   "20261223000000_request_payment.sql in the Supabase SQL editor. (" + str(e) + ")",
+        )

@@ -17,6 +17,104 @@ from api.services.db import (
     DatabaseUnavailableError
 )
 
+
+# --- Guide matching helpers (relevance, synonyms, dedupe) ---
+import re as _re
+
+_COMPONENT_SYNONYMS = {
+    "screen": ["screen", "display", "lcd", "oled", "digitizer", "touchscreen", "glass"],
+    "battery": ["battery", "cell"],
+    "charging": ["charging", "charger", "charge port", "usb port", "dock connector", "power jack"],
+    "fan": ["fan", "cooling", "heatsink", "heat sink", "thermal"],
+    "overheating": ["fan", "cooling", "heatsink", "heat sink", "thermal", "overheating"],
+    "keyboard": ["keyboard", "keys", "keycap"],
+    "speaker": ["speaker", "audio", "sound", "buzzer"],
+    "microphone": ["microphone", "mic"],
+    "camera": ["camera", "lens", "webcam"],
+    "motherboard": ["motherboard", "logic board", "main board", "mainboard"],
+    "storage": ["hard drive", "ssd", "storage", "hdd", "nvme"],
+    "ram": ["ram", "memory", "dimm"],
+    "power": ["power supply", "psu", "power button", "charging"],
+    "wifi": ["wifi", "wi-fi", "wireless", "antenna", "network card"],
+    "antenna": ["antenna", "wifi", "wi-fi", "wireless"],
+    "button": ["button", "power button", "home button", "volume button"],
+    "motor": ["motor", "drive belt", "belt"],
+    "pump": ["pump", "drain pump", "water pump"],
+    "compressor": ["compressor", "cooling", "refrigerant"],
+}
+_KNOWN_COMPONENTS = sorted({v for vals in _COMPONENT_SYNONYMS.values() for v in vals} |
+                           set(_COMPONENT_SYNONYMS.keys()), key=len, reverse=True)
+_GENERIC_ACCESSORY = ("case", "cover", "stand", "sleeve", "sticker", "skin", "holder", "mount")
+
+def _norm_tokens(text):
+    return [t for t in _re.findall(r"[a-z0-9]+", (text or "").lower()) if len(t) >= 2 or t.isdigit()]
+
+def _expand_component_terms(terms):
+    """Expand fault component terms with synonyms, keeping originals first."""
+    out = []
+    for term in (terms or []):
+        t = str(term or "").strip().lower()
+        if not t:
+            continue
+        if t not in out:
+            out.append(t)
+        for key, syns in _COMPONENT_SYNONYMS.items():
+            if key in t or t in key:
+                for syn in syns:
+                    if syn not in out:
+                        out.append(syn)
+    return out
+
+def _guide_haystack(g):
+    return " ".join(str(g.get(k) or "") for k in
+                    ("title", "device_model", "component", "summary", "device_category")).lower()
+
+def _relevance_score(g, query_tokens, component_terms=None):
+    """Higher is better. Exact phrase > title hits > model hits > component hits."""
+    title = (g.get("title") or "").lower()
+    model = (g.get("device_model") or "").lower()
+    comp = (g.get("component") or "").lower()
+    hay = _guide_haystack(g)
+    hay_tokens = set(_norm_tokens(hay))
+    score = 0
+    phrase = " ".join(query_tokens)
+    if phrase and len(query_tokens) > 1 and phrase in title:
+        score += 60
+    for tok in query_tokens:
+        if tok in _norm_tokens(title):
+            score += 18
+        elif tok in title:
+            score += 10
+        if tok in _norm_tokens(model):
+            score += 14
+        if tok in _norm_tokens(comp):
+            score += 12
+        elif tok in hay_tokens:
+            score += 4
+    for term in _expand_component_terms(component_terms or []):
+        if term and term in hay:
+            score += 16
+            break
+    if g.get("thumbnail_url"):
+        score += 3
+    return score
+
+def _dedupe_guides(guides):
+    """Drop duplicate guide ids and near-duplicate title+model+component rows."""
+    seen_ids, seen_keys, out = set(), set(), []
+    for g in guides:
+        gid = g.get("guide_id") or g.get("id")
+        if gid is not None and gid in seen_ids:
+            continue
+        key = "|".join(_norm_tokens(g.get("title"))[:8]) + "|" +               " ".join(_norm_tokens(g.get("device_model"))) + "|" +               " ".join(_norm_tokens(g.get("component")))
+        if key.strip("|") and key in seen_keys:
+            continue
+        if gid is not None:
+            seen_ids.add(gid)
+        seen_keys.add(key)
+        out.append(g)
+    return out
+
 class MyFixitGuideRetrievalService:
     def __init__(self):
         pass
@@ -34,13 +132,16 @@ class MyFixitGuideRetrievalService:
         Executes verified guide search in Supabase.
         """
         try:
+            # Fetch a wider candidate pool so relevance ranking + dedupe happen
+            # before pagination (previously: id order, duplicates included).
+            pool_limit = min(100, max(limit + offset, (limit + offset) * 4, 40)) if (query or component) else limit
             res = search_repair_guides(
                 query=query,
                 category=category,
                 component=component,
                 difficulty=difficulty,
-                limit=limit,
-                offset=offset
+                limit=pool_limit,
+                offset=0 if (query or component) else offset
             )
             raw_guides = res.get("guides", [])
             formatted = []
@@ -84,13 +185,23 @@ class MyFixitGuideRetrievalService:
                     "step_count": r.get("step_count", 0)
                 })
 
+            query_tokens = _norm_tokens(query)
+            comp_terms = [component] if component else []
+            for g in formatted:
+                g["relevance_score"] = _relevance_score(g, query_tokens, comp_terms)
+            formatted = _dedupe_guides(formatted)
+            if query_tokens and any(g.get("relevance_score", 0) > 0 for g in formatted):
+                formatted = [g for g in formatted if g.get("relevance_score", 0) > 0]
+            if query_tokens or comp_terms:
+                formatted.sort(key=lambda g: (-g.get("relevance_score", 0), g.get("guide_id") or 0))
             total_matching = get_table_count("repair_guides") if not (query or component or difficulty) else len(formatted)
+            page = formatted[offset:offset + limit] if (query or component) else formatted[:limit]
             return {
                 "total_matching": total_matching,
                 "limit": limit,
                 "offset": offset,
-                "guides": formatted,
-                "matched": len(formatted) > 0
+                "guides": page,
+                "matched": len(page) > 0
             }
         except DatabaseUnavailableError:
             raise
@@ -323,10 +434,31 @@ class MyFixitGuideRetrievalService:
                     score -= 35
             if brand_low and brand_low in hay:
                 score += 18
-            for idx, comp in enumerate(component_terms[:4]):
-                if comp.lower() in hay:
-                    score += (35 - idx * 6)
-                    break
+            expanded_terms = _expand_component_terms(component_terms)
+            comp_hits = 0
+            for idx, comp in enumerate(expanded_terms[:8]):
+                if comp and comp in hay:
+                    score += max(10, 35 - idx * 4)
+                    comp_hits += 1
+                    if comp_hits >= 2:
+                        break
+            if expanded_terms and comp_hits == 0:
+                # Known fault component but this guide is about something else:
+                # strongly penalize so a wrong-component guide cannot win on
+                # model/brand points alone.
+                guide_comp = comp_low.strip()
+                if guide_comp and any(k in guide_comp for k in _KNOWN_COMPONENTS):
+                    score -= 45
+                else:
+                    score -= 20
+            if expanded_terms and comp_hits == 0:
+                # Fault component is known and this guide never mentions it or
+                # any synonym: it is the wrong guide, however well the model
+                # matches. Exclude it instead of merely penalizing.
+                continue
+            if not any(k in " ".join(expanded_terms) for k in _GENERIC_ACCESSORY):
+                if any(k in title_low for k in _GENERIC_ACCESSORY):
+                    score -= 18
             # Penalize generic antenna/SIM tray guides unless SIM or signal/antenna is actually part of the query
             wants_sim_or_ant = any(k in " ".join(component_terms + extra_tokens).lower() for k in ("sim", "antenna", "signal", "tray"))
             if not wants_sim_or_ant and ("antenna cover" in hay or "sim tray" in hay):
@@ -363,10 +495,17 @@ class MyFixitGuideRetrievalService:
                 live_exact = bool(model and model.lower() in f"{live_guide.get('title', '')} {live_guide.get('device_model', '')}".lower())
                 return {"guide": live_guide, "exact_model_match": live_exact}
 
-        if best_candidate:
+        if best_candidate and best_score > 0:
             full_guide = self.get_guide_by_id(best_candidate["guide_id"])
             if full_guide:
-                return {"guide": full_guide, "exact_model_match": exact_model_match}
+                return {"guide": full_guide, "exact_model_match": exact_model_match,
+                        "match_score": best_score}
+
+        if component_terms:
+            # A fault component is known but nothing matched it: returning an
+            # unrelated category guide would mislead the diagnosis. Honest
+            # no-guide beats a wrong guide.
+            return {"guide": None, "exact_model_match": False, "match_score": best_score}
 
         # Category-level DB fallback skipping excluded guides and generic antenna cover when alternatives exist
         res_cat = self.search_guides(category=category, limit=15)
