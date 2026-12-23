@@ -639,6 +639,29 @@ window.SupabaseBridge = {
   /**
    * Data Retrieval & Real Marketplace APIs directly querying Supabase PostgreSQL
    */
+  _dedupeGuides(guides) {
+    const canonPart = (p) => {
+      const t = String(p || "").toLowerCase();
+      if (/(screen|display|lcd|oled|digitizer|touchscreen)/.test(t)) return "screen";
+      if (/battery|cell/.test(t)) return "battery";
+      return t.replace(/[^a-z0-9]+/g, " ").trim();
+    };
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const brand = /\b(nintendo|apple|samsung|sony|microsoft|dell|hp|lenovo|asus|acer)\b/g;
+    const completeness = (g) => (g.thumbnail_url ? 4 : 0) + Math.min(3, String(g.summary || "").length / 80)
+      + Math.min(3, Number(g.step_count || (Array.isArray(g.steps) ? g.steps.length : 0)) / 5);
+    const best = new Map();
+    (guides || []).forEach((g, idx) => {
+      const key = norm(g.title_en || g.title) + "|" +
+        norm(g.device_model).replace(brand, "").replace(/\s+/g, " ").trim() + "|" +
+        canonPart(g.component);
+      const prev = best.get(key);
+      if (!prev) best.set(key, { g, idx });
+      else if (completeness(g) > completeness(prev.g)) best.set(key, { g, idx: prev.idx });
+    });
+    return [...best.values()].sort((a, b) => a.idx - b.idx).map(x => x.g);
+  },
+
   async fetchGuides(categoryOrParams = null, difficulty = null, search = null) {
     if (!this.isReady()) return [];
     let category = categoryOrParams;
@@ -666,9 +689,11 @@ window.SupabaseBridge = {
       if (qText) {
         q = q.or(`title.ilike.%${qText}%,summary.ilike.%${qText}%,device_model.ilike.%${qText}%,component.ilike.%${qText}%`);
       }
-      const { data, error } = await q.order("id", { ascending: true }).range(offset, offset + limit - 1);
+      const poolLimit = qText ? Math.min(240, Math.max(limit * 4, 60)) : limit;
+      const { data, error } = await q.order("id", { ascending: true }).range(0, offset + poolLimit - 1);
       if (error) throw error;
-      return (data || []).map(g => this._normalizeGuide(g));
+      const mapped = (data || []).map(g => this._normalizeGuide(g));
+      return this._dedupeGuides(mapped).slice(offset, offset + limit);
     } catch (err) {
       console.warn("Supabase fetchGuides error:", err);
       return [];
@@ -752,7 +777,17 @@ window.SupabaseBridge = {
       ["port said", "بورسعيد"],
       ["luxor", "الأقصر", "الاقصر"],
       ["aswan", "أسوان", "اسوان"],
-      ["assiut", "أسيوط", "اسيوط"]
+      ["assiut", "أسيوط", "اسيوط"],
+      ["minya", "المنيا"],
+      ["sohag", "سوهاج"],
+      ["qena", "قنا"],
+      ["hurghada", "الغردقة", "red sea", "البحر الأحمر", "البحر الاحمر"],
+      ["damietta", "دمياط"],
+      ["kafr el sheikh", "كفر الشيخ"],
+      ["damanhur", "دمنهور", "beheira", "البحيرة", "البحيره"],
+      ["shibin el kom", "شبين الكوم", "monufia", "المنوفية", "المنوفيه"],
+      ["banha", "بنها", "qalyubia", "القليوبية", "القليوبيه", "shubra el kheima", "شبرا الخيمة"],
+      ["arish", "العريش", "north sinai", "شمال سيناء"]
     ];
     for (const grp of cityGroups) {
       if (grp.some(k => target.includes(k) || k.includes(target))) {
@@ -800,7 +835,7 @@ window.SupabaseBridge = {
       if (error) throw error;
       return (data || [])
         .map(t => this._normalizeTechnician(t))
-        .filter(t => this._matchesBilingualCity(t.city, city) && this._matchesBilingualSpec(t.specializations, specialization));
+        .filter(t => this._matchesBilingualCity(`${t.city || ""} ${t.address || ""}`, city) && this._matchesBilingualSpec(t.specializations, specialization));
     } catch (err) {
       console.warn("Supabase fetchTechnicians error:", err);
       return [];

@@ -2113,14 +2113,26 @@ class ByteForceApp {
 
       try {
         const _rawGuides = await window.api.getGuides(cat, diff, search);
-        const _seenGuide = new Set();
-        const guides = (_rawGuides || []).filter(g => {
-          const key = String(g.id || g.guide_id || "") + "|" +
-            String(g.title_en || g.title || "").toLowerCase().replace(/\s+/g, " ").trim();
-          if (_seenGuide.has(key)) return false;
-          _seenGuide.add(key);
-          return true;
+        const _normGuideText = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        const _canonPart = (p) => {
+          const t = String(p || "").toLowerCase();
+          if (/(screen|display|lcd|oled|digitizer|touchscreen)/.test(t)) return "screen";
+          if (/battery|cell/.test(t)) return "battery";
+          return _normGuideText(t);
+        };
+        const _guideCompleteness = (g) => (g.thumbnail_url ? 4 : 0)
+          + Math.min(3, String(g.summary_en || g.summary || "").length / 80)
+          + Math.min(3, Number(g.step_count || (Array.isArray(g.steps) ? g.steps.length : 0)) / 5);
+        const _bestGuide = new Map();
+        (_rawGuides || []).forEach((g, idx) => {
+          const key = _normGuideText(g.title_en || g.title) + "|" +
+            _normGuideText(g.device_model).replace(/\b(nintendo|apple|samsung|sony|microsoft|dell|hp|lenovo|asus|acer)\b/g, "").replace(/\s+/g, " ").trim() + "|" +
+            _canonPart(g.component);
+          const prev = _bestGuide.get(key);
+          if (!prev) _bestGuide.set(key, { g, idx });
+          else if (_guideCompleteness(g) > _guideCompleteness(prev.g)) _bestGuide.set(key, { g, idx: prev.idx });
         });
+        const guides = [..._bestGuide.values()].sort((a, b) => a.idx - b.idx).map(x => x.g);
         if (guides.length === 0) {
           grid.innerHTML = `<div style="text-align: center; grid-column: 1/-1; padding: 40px; color: var(--color-text-muted);">${isAr ? 'لم يتم العثور على أدلة مطابقة' : 'No matching repair guides found.'}</div>`;
           return;
@@ -2327,7 +2339,22 @@ class ByteForceApp {
 
          <!-- Enhanced Filter Bar (City, Specialty & Home Service) -->
           <div class="card" style="margin-bottom: 30px; padding: 20px; background: var(--color-card); border: 1px solid var(--color-border); border-radius: 12px;">
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: center;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px; align-items: center;">
+              <div>
+                <label style="font-size: 12px; color: #94A3B8; margin-bottom: 4px; display: block;">${isAr ? 'بحث بالاسم أو التخصص' : 'Search by name or specialty'}</label>
+                <input type="text" id="techSearchInput" class="form-control" placeholder="${isAr ? 'اسم المركز، العنوان، التخصص...' : 'Center name, address, specialty...'}">
+              </div>
+
+              <div>
+                <label style="font-size: 12px; color: #94A3B8; margin-bottom: 4px; display: block;">${isAr ? 'الترتيب' : 'Sort by'}</label>
+                <select id="techSortFilter" class="form-control">
+                  <option value="rating">${isAr ? 'الأعلى تقييمًا' : 'Highest rated'}</option>
+                  <option value="reviews">${isAr ? 'الأكثر تقييمات' : 'Most reviews'}</option>
+                  <option value="distance">${isAr ? 'الأقرب' : 'Nearest'}</option>
+                  <option value="name">${isAr ? 'الاسم' : 'Name'}</option>
+                </select>
+              </div>
+
               <div>
                 <label style="font-size: 12px; color: #94A3B8; margin-bottom: 4px; display: block;">${isAr ? 'المدينة / المحافظة' : 'City / Governorate'}</label>
                 <select id="techCityFilter" class="form-control">
@@ -2401,20 +2428,6 @@ class ByteForceApp {
                 </select>
               </div>
 
-              <div>
-                <label style="font-size: 12px; color: #94A3B8; margin-bottom: 4px; display: block;">${isAr ? 'بحث بالاسم أو التخصص' : 'Search by name or specialty'}</label>
-                <input type="text" id="techSearchInput" class="form-control" placeholder="${isAr ? 'اسم المركز، العنوان، التخصص...' : 'Center name, address, specialty...'}">
-              </div>
-
-              <div>
-                <label style="font-size: 12px; color: #94A3B8; margin-bottom: 4px; display: block;">${isAr ? 'الترتيب' : 'Sort by'}</label>
-                <select id="techSortFilter" class="form-control">
-                  <option value="rating">${isAr ? 'الأعلى تقييمًا' : 'Highest rated'}</option>
-                  <option value="reviews">${isAr ? 'الأكثر تقييمات' : 'Most reviews'}</option>
-                  <option value="distance">${isAr ? 'الأقرب' : 'Nearest'}</option>
-                  <option value="name">${isAr ? 'الاسم' : 'Name'}</option>
-                </select>
-              </div>
 
               <div style="padding-top: 18px;">
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--color-text-main); font-size: 13px;">

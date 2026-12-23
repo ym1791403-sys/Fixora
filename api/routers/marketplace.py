@@ -303,6 +303,63 @@ async def submit_request_review(request: Request, req_id: str) -> Dict[str, Any]
         raise HTTPException(status_code=503, detail=str(e))
 
 
+
+_CITY_ALIAS_GROUPS = [
+    ("cairo", "القاهرة", "القاهره", "nasr city", "مدينة نصر", "maadi", "المعادي",
+     "heliopolis", "مصر الجديدة", "new cairo", "القاهرة الجديدة", "shubra", "شبرا",
+     "zamalek", "الزمالك", "downtown", "وسط البلد", "ain shams", "عين شمس",
+     "marg", "المرج", "helwan", "حلوان", "new capital", "العاصمة الإدارية"),
+    ("giza", "الجيزة", "الجيزه", "dokki", "الدقي", "mohandessin", "المهندسين",
+     "haram", "الهرم", "faisal", "فيصل", "agouza", "العجوزة", "imbaba", "إمبابة"),
+    ("alexandria", "الإسكندرية", "الاسكندرية", "الإسكندريه", "الاسكندريه", "alex", "اسكندرية"),
+    ("6th of october", "6 october", "السادس من أكتوبر", "6 أكتوبر", "اكتوبر",
+     "sheikh zayed", "الشيخ زايد"),
+    ("fayoum", "الفيوم"),
+    ("beni suef", "بني سويف"),
+    ("mansoura", "المنصورة", "dakahlia", "الدقهلية"),
+    ("tanta", "طنطا", "gharbia", "الغربية"),
+    ("zagazig", "الزقازيق", "sharqia", "الشرقية"),
+    ("ismailia", "الإسماعيلية", "الاسماعيلية"),
+    ("suez", "السويس"),
+    ("port said", "بورسعيد"),
+    ("luxor", "الأقصر", "الاقصر"),
+    ("aswan", "أسوان", "اسوان"),
+    ("assiut", "أسيوط", "اسيوط"),
+    ("minya", "المنيا"),
+    ("sohag", "سوهاج"),
+    ("qena", "قنا"),
+    ("hurghada", "الغردقة", "red sea", "البحر الأحمر", "البحر الاحمر"),
+    ("damietta", "دمياط"),
+    ("kafr el sheikh", "كفر الشيخ"),
+    ("damanhur", "دمنهور", "beheira", "البحيرة", "البحيره"),
+    ("shibin el kom", "شبين الكوم", "monufia", "المنوفية", "المنوفيه"),
+    ("banha", "بنها", "qalyubia", "القليوبية", "القليوبيه",
+     "shubra el kheima", "شبرا الخيمة"),
+    ("arish", "العريش", "north sinai", "شمال سيناء"),
+]
+
+
+def _matches_city_filter(city_value, address_value, filter_city) -> bool:
+    """True when a listing belongs to the filtered city/governorate.
+
+    Matches Arabic and English names and district names, checking both the
+    city field and the address (the district is often only in the address,
+    e.g. city='' / address='Nasr City' must match the Cairo filter).
+    """
+    target = str(filter_city or "").strip().lower()
+    if not target or target in ("all", "الكل"):
+        return True
+    location = f"{city_value or ''} {address_value or ''}".strip().lower()
+    if not location:
+        return False
+    if target in location:
+        return True
+    for group in _CITY_ALIAS_GROUPS:
+        if any(k in target or target in k for k in group):
+            if any(k in location for k in group):
+                return True
+    return False
+
 # ---------------------------------------------------------------------------
 # Centers directory (item: more centers outside Fayoum, real reviews only)
 # Approved technicians/centers from every governorate, searchable by name,
@@ -361,7 +418,7 @@ def list_centers(
             cities_seen.add(str(t["city"]).strip())
         if kind_up in ("CENTER", "TECHNICIAN") and str(t.get("kind") or "TECHNICIAN").upper() != kind_up:
             continue
-        if city_low and city_low not in ("all",) and city_low not in str(t.get("city") or "").lower():
+        if not _matches_city_filter(t.get("city"), t.get("address"), city_low):
             continue
         hay = " ".join(str(t.get(k) or "") for k in
                        ("name", "business_name", "city", "address", "specializations")).lower()
