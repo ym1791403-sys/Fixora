@@ -371,6 +371,29 @@ class ApiClient {
     return (res && res.message) || res;
   }
 
+  // Per-center chat from the centers section. One conversation per
+  // (center, customer); center owner/admin pass userId to pick a thread.
+  // Returns the full payload so chat_unavailable (migration not run yet)
+  // can be shown honestly instead of an empty chat.
+  async getCenterMessages(centerId, userId = "") {
+    this.requireLogin();
+    const qs = userId ? `?user_id=${encodeURIComponent(userId)}` : "";
+    return await this._adminRequest(`/centers/${encodeURIComponent(centerId)}/messages${qs}`, "GET", null);
+  }
+
+  async sendCenterMessage(centerId, body, userId = "") {
+    this.requireLogin();
+    const payload = userId ? { body, user_id: userId } : { body };
+    const res = await this._adminRequest(`/centers/${encodeURIComponent(centerId)}/messages`, "POST", null, payload);
+    return (res && res.message) || res;
+  }
+
+  async getCenterConversations(centerId) {
+    this.requireLogin();
+    const res = await this._adminRequest(`/centers/${encodeURIComponent(centerId)}/conversations`, "GET", null);
+    return (res && res.conversations) || [];
+  }
+
   // Payment method/status. No gateway is configured yet: card/wallet are
   // recorded as pending only; cash receipt is confirmed by the technician.
   async getRequestPayment(reqId) {

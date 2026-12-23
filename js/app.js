@@ -2795,14 +2795,18 @@ class ByteForceApp {
               ` : ''}
             </div>
 
-            <div style="display: flex; gap: 8px; align-items: stretch;">
-              <button class="btn btn-primary btn-sm" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;" onclick="app.showBookTechnicianModal('${this._esc(t.id)}', '${safeName}')">
+            <div style="display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap;">
+              <button class="btn btn-primary btn-sm" style="flex: 1 1 140px; display: flex; align-items: center; justify-content: center; gap: 8px;" onclick="app.showBookTechnicianModal('${this._esc(t.id)}', '${safeName}')">
                 <i class="fas fa-paper-plane"></i>
                 <span>${isAr ? 'طلب صيانة فوري' : 'Request Repair'}</span>
               </button>
               <button type="button" class="btn btn-outline btn-sm" style="display: inline-flex; align-items: center; gap: 6px;" onclick="app.showTechReviewsModal('${this._esc(t.id)}', '${safeName}')">
                 <i class="fas fa-star" style="color: #F59E0B;"></i>
                 <span data-i18n="tech_view_reviews_btn">${isAr ? 'التقييمات' : 'Reviews'}</span>${reviews > 0 ? ` (${reviews})` : ''}
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" style="display: inline-flex; align-items: center; gap: 6px;" onclick="app.showCenterChatModal('${this._esc(t.id)}', '${safeName}')">
+                <i class="fas fa-comments" style="color: var(--color-accent);"></i>
+                <span>${isAr ? 'محادثة المركز' : 'Chat'}</span>
               </button>
             </div>
           </div>
@@ -3248,6 +3252,96 @@ class ByteForceApp {
       this.renderDashboard(document.getElementById("mainContent"));
     } catch (err) {
       alert((isAr ? "تعذر حفظ التقييم: " : "Failed to save review: ") + (err?.message || err));
+    }
+  }
+
+  // Per-center chat opened from the center card. Customers get their own
+  // persistent thread with that center; the center owner/admin pick a
+  // customer thread from the conversations list.
+  async showCenterChatModal(centerId, centerName = "") {
+    if (!this._requireAuth("technicians")) return;
+    const isAr = window.i18n.currentLang === "ar";
+    this._centerChat = { centerId, centerName, threadUserId: "" };
+    this.openModal(`
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <h3 style="margin: 0; font-size: 17px;"><i class="fas fa-comments" style="color: var(--color-accent);"></i>
+          ${isAr ? 'محادثة' : 'Chat with'} ${this._esc(centerName)}</h3>
+        <div id="centerChatThreads"></div>
+        <div id="centerChatBody" style="max-height: 46vh; overflow-y: auto; padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-alt);">
+          <div style="text-align: center; color: #94A3B8; font-size: 13px; padding: 14px;">${isAr ? 'جاري تحميل المحادثة...' : 'Loading chat...'}</div>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <input id="centerChatInput" type="text" maxlength="2000" placeholder="${isAr ? 'اكتب رسالتك للمركز...' : 'Write your message...'}" style="flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-card); color: var(--color-text-main);"
+            onkeydown="if(event.key==='Enter'){event.preventDefault();app.sendCenterChat();}">
+          <button type="button" class="btn btn-primary btn-sm" onclick="app.sendCenterChat()">
+            <i class="fas fa-paper-plane"></i> ${isAr ? 'إرسال' : 'Send'}
+          </button>
+        </div>
+      </div>
+    `);
+    await this.loadCenterChat();
+  }
+
+  async loadCenterChat() {
+    const isAr = window.i18n.currentLang === "ar";
+    const ctx = this._centerChat || {};
+    const bodyEl = document.getElementById("centerChatBody");
+    if (!bodyEl) return;
+    try {
+      const data = await window.api.getCenterMessages(ctx.centerId, ctx.threadUserId);
+      if (data && data.chat_unavailable) {
+        bodyEl.innerHTML = `<div style="color: var(--color-warning); font-size: 13px; text-align: center; padding: 14px; line-height: 1.7;">${isAr ? 'محادثة المراكز لسه مش مفعّلة على قاعدة البيانات. جرّب تاني بعد تفعيلها.' : 'Center chat is not activated on the database yet.'}</div>`;
+        return;
+      }
+      if (data && data.needs_thread) {
+        // Center owner / admin: choose which customer conversation to open.
+        const threadsEl = document.getElementById("centerChatThreads");
+        const convs = await window.api.getCenterConversations(ctx.centerId);
+        if (threadsEl) {
+          threadsEl.innerHTML = convs.length === 0
+            ? `<div style="color: #94A3B8; font-size: 13px; text-align: center; padding: 6px;">${isAr ? 'لا توجد محادثات عملاء بعد.' : 'No customer conversations yet.'}</div>`
+            : `<select id="centerChatThreadSelect" onchange="app._centerChat.threadUserId=this.value;app.loadCenterChat();" style="width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-card); color: var(--color-text-main);">
+                 <option value="">${isAr ? 'اختر محادثة عميل...' : 'Choose a customer conversation...'}</option>
+                 ${convs.map(c => `<option value="${this._esc(c.user_id)}">${this._esc(c.customer_name || (isAr ? 'عميل' : 'Customer'))} — ${this._esc(String(c.last_message || '').slice(0, 40))}</option>`).join('')}
+               </select>`;
+        }
+        bodyEl.innerHTML = `<div style="color: #94A3B8; font-size: 13px; text-align: center; padding: 14px;">${isAr ? 'اختر محادثة من القائمة فوق للرد عليها.' : 'Pick a conversation above to reply.'}</div>`;
+        return;
+      }
+      const messages = (data && data.messages) || [];
+      const me = window.api.getUser();
+      if (messages.length === 0) {
+        bodyEl.innerHTML = `<div style="color: #94A3B8; text-align: center; padding: 14px; font-size: 13px;">${isAr ? 'لا توجد رسائل بعد — ابدأ المحادثة مع المركز.' : 'No messages yet — start the conversation.'}</div>`;
+        return;
+      }
+      bodyEl.innerHTML = messages.map(m => {
+        const mine = me && m.sender_id && String(m.sender_id) === String(me.id);
+        const who = mine ? (isAr ? 'أنت' : 'You') : (m.sender_name || (m.sender_role === 'center' ? (isAr ? 'المركز' : 'Center') : (isAr ? 'العميل' : 'Customer')));
+        return `<div style="display: flex; justify-content: ${mine ? 'flex-start' : 'flex-end'}; margin-bottom: 6px;">
+          <div style="max-width: 85%; padding: 8px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; background: ${mine ? 'var(--color-accent)' : 'var(--color-card)'}; color: ${mine ? '#fff' : 'var(--color-text-main)'};">
+            <div style="font-size: 11px; opacity: 0.8; margin-bottom: 2px;">${this._esc(who)}</div>
+            ${this._esc(m.body || '')}
+          </div>
+        </div>`;
+      }).join('');
+      bodyEl.scrollTop = bodyEl.scrollHeight;
+    } catch (err) {
+      bodyEl.innerHTML = `<div style="color: var(--color-danger); font-size: 13px; text-align: center; padding: 14px;">${this._esc(err.message || '')}</div>`;
+    }
+  }
+
+  async sendCenterChat() {
+    const isAr = window.i18n.currentLang === "ar";
+    const ctx = this._centerChat || {};
+    const input = document.getElementById("centerChatInput");
+    const body = (input && input.value || "").trim();
+    if (!body) return;
+    try {
+      await window.api.sendCenterMessage(ctx.centerId, body, ctx.threadUserId);
+      if (input) input.value = "";
+      await this.loadCenterChat();
+    } catch (err) {
+      alert((isAr ? 'تعذر إرسال الرسالة: ' : 'Failed to send: ') + (err.message || ''));
     }
   }
 
