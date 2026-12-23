@@ -148,4 +148,43 @@ check("screen duplicates collapse to one", len(deduped) == 2)
 check("most complete duplicate kept", deduped[0]["guide_id"] == 22)
 check("different part kept separate", deduped[1]["guide_id"] == 24)
 
+# --- Live data 2026-12-23: title variants defeated title-based dedupe ---
+# Actual /api/guides rows (ids/titles/device/component as returned live).
+live_guides = [
+    {"guide_id": 2002, "title": "Game Boy Advance Screen Replacement",
+     "device_model": "Game Boy Advance", "component": "Screen"},
+    {"guide_id": 2010, "title": "Game Boy Advance Buttons and LCD Screen Replacement",
+     "device_model": "Game Boy Advance", "component": "Buttons and LCD Screen"},
+    {"guide_id": 2012, "title": "Game Boy Advance LCD Screen Replacement",
+     "device_model": "Game Boy Advance", "component": "LCD Screen",
+     "thumbnail_url": "img", "summary": "Full steps " * 8, "step_count": 20},
+    {"guide_id": 2014, "title": "Game Boy Advance LCD Screen and Front Cover Replacement",
+     "device_model": "Game Boy Advance", "component": "LCD Screen and Front Cover"},
+    {"guide_id": 1304, "title": "Nintendo DS Bottom LCD Screen Replacement",
+     "device_model": "Nintendo DS", "component": "Bottom LCD Screen"},
+    {"guide_id": 1305, "title": "Nintendo DS Upper LCD Screen Replacement",
+     "device_model": "Nintendo DS", "component": "Top LCD Screen"},
+    {"guide_id": 1284, "title": "LG VX5200 Screen Replacement",
+     "device_model": "LG VX5200", "component": "Screen"},
+    {"guide_id": 1926, "title": "LG VX5200 LCD screen Replacement",
+     "device_model": "LG VX5200", "component": "LCD screen"},
+    {"guide_id": 2008, "title": "Game Boy Advance Back Panel Replacement",
+     "device_model": "Game Boy Advance", "component": "Back Panel"},
+]
+live_deduped = _dedupe_guides(live_guides)
+check("live GBA/DS/LG screen variants dedupe to one each",
+      [g["guide_id"] for g in live_deduped] == [2012, 1304, 1284, 2008])
+
+# --- Live data 2026-12-23: certified centers are 3, all Fayoum ---
+# Actual stored values (city/address) from the technicians table.
+check("real Fayoum center matches Fayoum filter",
+      _matches_city_filter("الفيوم", "الفيوم شارع السنترال", "Fayoum"))
+check("real Fayoum center correctly rejected by Cairo filter",
+      not _matches_city_filter("الفيوم", "الفيوم شارع السنترال", "Cairo"))
+# A future Cairo certified center in the same stored shape must match.
+check("Cairo certified center (Arabic city) matches Cairo value",
+      _matches_city_filter("القاهرة", "مدينة نصر شارع عباس العقاد", "Cairo"))
+check("Cairo certified center matches Arabic filter label",
+      _matches_city_filter("القاهرة", "المعادي", "القاهرة"))
+
 print(f"\n{passed} checks passed")
