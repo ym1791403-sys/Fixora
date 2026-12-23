@@ -38,7 +38,27 @@ const CITY_COORDS = {
   "Heliopolis": { lat: 30.0866, lng: 31.3297 },
   "مصر الجديدة": { lat: 30.0866, lng: 31.3297 },
   "New Cairo": { lat: 30.0074, lng: 31.4913 },
-  "القاهرة الجديدة": { lat: 30.0074, lng: 31.4913 }
+  "القاهرة الجديدة": { lat: 30.0074, lng: 31.4913 },
+  "Minya": { lat: 28.1099, lng: 30.7503 },
+  "المنيا": { lat: 28.1099, lng: 30.7503 },
+  "Sohag": { lat: 26.5570, lng: 31.6948 },
+  "سوهاج": { lat: 26.5570, lng: 31.6948 },
+  "Qena": { lat: 26.1642, lng: 32.7267 },
+  "قنا": { lat: 26.1642, lng: 32.7267 },
+  "Hurghada": { lat: 27.2579, lng: 33.8116 },
+  "الغردقة": { lat: 27.2579, lng: 33.8116 },
+  "Damietta": { lat: 31.4175, lng: 31.8144 },
+  "دمياط": { lat: 31.4175, lng: 31.8144 },
+  "Kafr El Sheikh": { lat: 31.1107, lng: 30.9388 },
+  "كفر الشيخ": { lat: 31.1107, lng: 30.9388 },
+  "Damanhur": { lat: 31.0341, lng: 30.4682 },
+  "دمنهور": { lat: 31.0341, lng: 30.4682 },
+  "Shibin El Kom": { lat: 30.5549, lng: 31.0124 },
+  "شبين الكوم": { lat: 30.5549, lng: 31.0124 },
+  "Banha": { lat: 30.4667, lng: 31.1833 },
+  "بنها": { lat: 30.4667, lng: 31.1833 },
+  "Arish": { lat: 31.1325, lng: 33.8033 },
+  "العريش": { lat: 31.1325, lng: 33.8033 }
 };
 
 function calculateHaversine(lat1, lon1, lat2, lon2) {
@@ -1605,6 +1625,23 @@ class ByteForceApp {
             </div>
           </div>
 
+          ${report.repair_estimate ? `
+          <div class="card" style="margin-bottom: 24px; border: 1px solid rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.06);">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+              <div>
+                <div style="font-size: 13px; color: var(--color-text-muted);">${isAr ? 'تقدير تقريبي للتكلفة والوقت' : 'Rough Cost & Time Estimate'}</div>
+                <div style="font-size: 20px; font-weight: 800; color: var(--color-text-main); margin-top: 4px;">
+                  ${Number(report.repair_estimate.cost_low_egp).toLocaleString()} – ${Number(report.repair_estimate.cost_high_egp).toLocaleString()} ${isAr ? 'ج.م' : 'EGP'}
+                  <span style="font-size: 14px; font-weight: 600; color: var(--color-text-muted);">· ${report.repair_estimate.time_low_minutes} – ${report.repair_estimate.time_high_minutes} ${isAr ? 'دقيقة' : 'min'}</span>
+                </div>
+              </div>
+              <span class="tag" style="background: rgba(245, 158, 11, 0.15); color: var(--color-warning);">${isAr ? 'تقدير استرشادي — ليس سعرًا نهائيًا' : 'Estimate only — not a quote'}</span>
+            </div>
+            <p style="font-size: 12.5px; color: var(--color-text-muted); margin: 10px 0 0; line-height: 1.6;">
+              ${this._esc(isAr ? report.repair_estimate.note_ar : report.repair_estimate.note_en)}
+            </p>
+          </div>` : ''}
+
           <!-- Authentic Dataset Sources Badge -->
           ${report.empirical_statistics ? `
             <div class="card" style="margin-bottom: 24px; background: var(--dataset-card-bg); border: 1px solid rgba(56, 189, 248, 0.2);">
@@ -2075,7 +2112,15 @@ class ByteForceApp {
       const grid = container.querySelector("#guidesGrid");
 
       try {
-        const guides = await window.api.getGuides(cat, diff, search);
+        const _rawGuides = await window.api.getGuides(cat, diff, search);
+        const _seenGuide = new Set();
+        const guides = (_rawGuides || []).filter(g => {
+          const key = String(g.id || g.guide_id || "") + "|" +
+            String(g.title_en || g.title || "").toLowerCase().replace(/\s+/g, " ").trim();
+          if (_seenGuide.has(key)) return false;
+          _seenGuide.add(key);
+          return true;
+        });
         if (guides.length === 0) {
           grid.innerHTML = `<div style="text-align: center; grid-column: 1/-1; padding: 40px; color: var(--color-text-muted);">${isAr ? 'لم يتم العثور على أدلة مطابقة' : 'No matching repair guides found.'}</div>`;
           return;
@@ -2122,7 +2167,11 @@ class ByteForceApp {
       }
     };
 
-    container.querySelector("#guideSearchInput").addEventListener("input", loadGuides);
+    let _guideSearchTimer = null;
+    container.querySelector("#guideSearchInput").addEventListener("input", () => {
+      clearTimeout(_guideSearchTimer);
+      _guideSearchTimer = setTimeout(loadGuides, 300);
+    });
     container.querySelector("#guideCatFilter").addEventListener("change", loadGuides);
     container.querySelector("#guideDiffFilter").addEventListener("change", loadGuides);
     loadGuides();
@@ -2298,6 +2347,16 @@ class ByteForceApp {
                   <option value="Luxor">${isAr ? 'الأقصر' : 'Luxor'}</option>
                   <option value="Aswan">${isAr ? 'أسوان' : 'Aswan'}</option>
                   <option value="Assiut">${isAr ? 'أسيوط' : 'Assiut'}</option>
+                  <option value="Minya">${isAr ? 'المنيا' : 'Minya'}</option>
+                  <option value="Sohag">${isAr ? 'سوهاج' : 'Sohag'}</option>
+                  <option value="Qena">${isAr ? 'قنا' : 'Qena'}</option>
+                  <option value="Hurghada">${isAr ? 'الغردقة / البحر الأحمر' : 'Hurghada / Red Sea'}</option>
+                  <option value="Damietta">${isAr ? 'دمياط' : 'Damietta'}</option>
+                  <option value="Kafr El Sheikh">${isAr ? 'كفر الشيخ' : 'Kafr El Sheikh'}</option>
+                  <option value="Damanhur">${isAr ? 'دمنهور / البحيرة' : 'Damanhur / Beheira'}</option>
+                  <option value="Shibin El Kom">${isAr ? 'شبين الكوم / المنوفية' : 'Shibin El Kom / Monufia'}</option>
+                  <option value="Banha">${isAr ? 'بنها / القليوبية' : 'Banha / Qalyubia'}</option>
+                  <option value="Arish">${isAr ? 'العريش / شمال سيناء' : 'Arish / North Sinai'}</option>
                 </select>
               </div>
 
@@ -2339,6 +2398,21 @@ class ByteForceApp {
                   <option value="10">10 ${isAr ? 'كم' : 'km'}</option>
                   <option value="20">20 ${isAr ? 'كم' : 'km'}</option>
                   <option value="50">50 ${isAr ? 'كم' : 'km'}</option>
+                </select>
+              </div>
+
+              <div>
+                <label style="font-size: 12px; color: #94A3B8; margin-bottom: 4px; display: block;">${isAr ? 'بحث بالاسم أو التخصص' : 'Search by name or specialty'}</label>
+                <input type="text" id="techSearchInput" class="form-control" placeholder="${isAr ? 'اسم المركز، العنوان، التخصص...' : 'Center name, address, specialty...'}">
+              </div>
+
+              <div>
+                <label style="font-size: 12px; color: #94A3B8; margin-bottom: 4px; display: block;">${isAr ? 'الترتيب' : 'Sort by'}</label>
+                <select id="techSortFilter" class="form-control">
+                  <option value="rating">${isAr ? 'الأعلى تقييمًا' : 'Highest rated'}</option>
+                  <option value="reviews">${isAr ? 'الأكثر تقييمات' : 'Most reviews'}</option>
+                  <option value="distance">${isAr ? 'الأقرب' : 'Nearest'}</option>
+                  <option value="name">${isAr ? 'الاسم' : 'Name'}</option>
                 </select>
               </div>
 
@@ -2579,6 +2653,8 @@ class ByteForceApp {
       const provType = container.querySelector("#techTypeFilter").value;
       const radiusVal = container.querySelector("#techRadiusFilter").value;
       const homeOnly = container.querySelector("#techHomeOnly").checked;
+      const searchQ = (container.querySelector("#techSearchInput")?.value || "").trim().toLowerCase();
+      const sortBy = container.querySelector("#techSortFilter")?.value || "rating";
 
       try {
         let techs = await window.api.getTechnicians(city, spec);
@@ -2600,7 +2676,26 @@ class ByteForceApp {
             const maxKm = parseFloat(radiusVal);
             techs = techs.filter(t => t.distance_km != null && t.distance_km <= maxKm);
           }
-          techs.sort((a, b) => (a.distance_km ?? 9999) - (b.distance_km ?? 9999));
+          if (sortBy === "distance") {
+            techs.sort((a, b) => (a.distance_km ?? 9999) - (b.distance_km ?? 9999));
+          }
+        }
+        if (searchQ) {
+          const toks = searchQ.split(/\s+/).filter(Boolean);
+          techs = techs.filter(t => {
+            const hay = [t.business_name, t.name, t.technician_name, t.city, t.address,
+              Array.isArray(t.specializations) ? t.specializations.join(" ") : t.specializations]
+              .filter(Boolean).join(" ").toLowerCase();
+            return toks.every(tok => hay.includes(tok));
+          });
+        }
+        if (sortBy === "rating") {
+          techs.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0)
+            || (Number(b.reviews_count) || 0) - (Number(a.reviews_count) || 0));
+        } else if (sortBy === "reviews") {
+          techs.sort((a, b) => (Number(b.reviews_count) || 0) - (Number(a.reviews_count) || 0));
+        } else if (sortBy === "name") {
+          techs.sort((a, b) => String(a.business_name || a.name || "").localeCompare(String(b.business_name || b.name || "")));
         }
 
         lastLoadedTechs = techs;
@@ -2696,6 +2791,12 @@ class ByteForceApp {
     container.querySelector("#techTypeFilter").addEventListener("change", loadTechs);
     container.querySelector("#techRadiusFilter").addEventListener("change", loadTechs);
     container.querySelector("#techHomeOnly").addEventListener("change", loadTechs);
+    let _techSearchTimer = null;
+    container.querySelector("#techSearchInput")?.addEventListener("input", () => {
+      clearTimeout(_techSearchTimer);
+      _techSearchTimer = setTimeout(loadTechs, 300);
+    });
+    container.querySelector("#techSortFilter")?.addEventListener("change", loadTechs);
 
     const gmToggleBtn = container.querySelector("#toggleGoogleMapsBtn");
     if (gmToggleBtn) {
@@ -2934,6 +3035,37 @@ class ByteForceApp {
       "warning"
     );
     this.renderDashboard(document.getElementById("mainContent"));
+  }
+
+  async custChoosePayment(reqId) {
+    const isAr = window.i18n.currentLang === "ar";
+    const method = document.getElementById(`payMethod_${reqId}`)?.value || "cash";
+    try {
+      await window.api.setRequestPayment(reqId, { action: "choose_method", method });
+      this.addNotification(
+        isAr ? "تم حفظ طريقة الدفع" : "Payment method saved",
+        isAr ? "حالة الدفع قيد الانتظار؛ الدفع الإلكتروني لم يُفعَّل بعد." : "Payment is pending; online payment is not active yet.",
+        "success"
+      );
+      this.renderDashboard(document.getElementById("mainContent"));
+    } catch (err) {
+      alert((isAr ? "تعذر حفظ طريقة الدفع: " : "Could not save payment method: ") + (err?.message || err));
+    }
+  }
+
+  async techConfirmCash(reqId) {
+    const isAr = window.i18n.currentLang === "ar";
+    try {
+      await window.api.setRequestPayment(reqId, { action: "confirm_received" });
+      this.addNotification(
+        isAr ? "تم تأكيد استلام الدفع" : "Payment confirmed",
+        isAr ? `تم تسجيل دفع الطلب #${reqId} كمدفوع.` : `Request #${reqId} marked paid.`,
+        "success"
+      );
+      this.renderDashboard(document.getElementById("mainContent"));
+    } catch (err) {
+      alert((isAr ? "تعذر تأكيد الدفع: " : "Could not confirm payment: ") + (err?.message || err));
+    }
   }
 
   async custBookAppointment(reqId) {
@@ -3201,6 +3333,20 @@ class ByteForceApp {
             <label class="form-label">${isAr ? 'رقم هاتفك للتواصل' : 'Contact Phone'}</label>
             <input type="tel" id="directBookPhone" class="form-control" placeholder="+20 10 ...">
           </div>
+          <div class="form-group">
+            <label class="form-label">${isAr ? 'الموعد المفضل للصيانة (اختياري)' : 'Preferred Appointment (optional)'}</label>
+            <input type="datetime-local" id="directBookAppointment" class="form-control" dir="ltr">
+          </div>
+          <div class="form-group">
+            <label class="form-label">${isAr ? 'طريقة الدفع المفضلة' : 'Preferred Payment Method'}</label>
+            <select id="directBookPayment" class="form-control">
+              <option value="cash">${isAr ? 'كاش عند الاستلام' : 'Cash on pickup'}</option>
+              <option value="card">${isAr ? 'بطاقة (قيد التفعيل)' : 'Card (pending activation)'}</option>
+              <option value="wallet">${isAr ? 'محفظة إلكترونية (قيد التفعيل)' : 'E-wallet (pending activation)'}</option>
+              <option value="bank_transfer">${isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
+            </select>
+            <small style="color: #94A3B8; font-size: 12px;">${isAr ? 'الدفع الإلكتروني لم يُفعَّل بعد؛ اختيارك يُسجل كطريقة مفضلة وحالته قيد الانتظار.' : 'Online payment is not active yet; your choice is recorded as preferred, status pending.'}</small>
+          </div>
           <button type="submit" class="btn btn-primary btn-lg" style="width: 100%; margin-top: 10px;">
             <i class="fas fa-paper-plane"></i>
             <span>${isAr ? 'إرسال طلب الصيانة للفني' : 'Submit Repair Request'}</span>
@@ -3220,8 +3366,14 @@ class ByteForceApp {
       submitBtn.disabled = true;
       submitBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> ${isAr ? 'جاري إرسال الطلب...' : 'Submitting...'}`;
 
+      const appt = document.getElementById("directBookAppointment")?.value || "";
+      const payMethod = document.getElementById("directBookPayment")?.value || "cash";
+      if (appt && new Date(appt).getTime() < Date.now() - 60000) {
+        alert(isAr ? 'اختر موعدًا في المستقبل' : 'Please choose a future appointment time');
+        return;
+      }
       try {
-        await window.api.createRepairRequest({
+        const createdReq = await window.api.createRepairRequest({
           tech_profile_id: Number(techId) || null,
           technician_name: techName,
           technician_business: techName,
@@ -3231,8 +3383,17 @@ class ByteForceApp {
           customer_name: user.full_name || user.email,
           customer_phone: phone,
           diagnosis_id: this.currentReport?.report_id || null,
+          appointment: appt || null,
+          scheduled_date: appt || null,
           status: "NEW"
         });
+        if (createdReq?.id) {
+          try {
+            await window.api.setRequestPayment(createdReq.id, { action: "choose_method", method: payMethod });
+          } catch (payErr) {
+            console.warn("Payment method not recorded yet:", payErr?.message || payErr);
+          }
+        }
         this.closeModal();
         this.addNotification(
           isAr ? "تم إرسال طلب الصيانة" : "Repair Request Sent",
@@ -3398,6 +3559,58 @@ class ByteForceApp {
                     ${r.final_cost ? `<div><span style="color: #10B981;">${isAr ? 'التكلفة النهائية: ' : 'Final Cost: '}</span><b>${this._esc(r.final_cost)} ج.م</b></div>` : ''}
                     ${r.actual_fault ? `<div><span style="color: #64748B;">${isAr ? 'العطل الفعلي: ' : 'Actual Fault: '}</span><b>${this._esc(r.actual_fault)}</b></div>` : ''}
                     ${r.appointment ? `<div><span style="color: var(--color-accent);"><i class="fas fa-calendar-alt"></i> ${isAr ? 'الموعد: ' : 'Appointment: '}</span><b dir="ltr">${this._esc(r.appointment)}</b></div>` : ''}
+                  </div>
+
+                  ${(() => {
+                    const steps = [
+                      ['NEW', isAr ? 'تم الإرسال' : 'Sent'],
+                      ['ACCEPTED', isAr ? 'القبول' : 'Accepted'],
+                      ['APPOINTMENT_CONFIRMED', isAr ? 'الموعد' : 'Appointment'],
+                      ['DEVICE_RECEIVED', isAr ? 'استلام الجهاز' : 'Received'],
+                      ['DIAGNOSIS_IN_PROGRESS', isAr ? 'الفحص' : 'Diagnosis'],
+                      ['REPAIR_IN_PROGRESS', isAr ? 'الإصلاح' : 'Repair'],
+                      ['COMPLETED', isAr ? 'اكتمل' : 'Done'],
+                    ];
+                    const order = { NEW: 0, PENDING: 0, ACCEPTED: 1, APPOINTMENT_CONFIRMED: 2,
+                      DEVICE_RECEIVED: 3, DIAGNOSIS_IN_PROGRESS: 4, WAITING_FOR_CUSTOMER_APPROVAL: 4,
+                      REPAIR_IN_PROGRESS: 5, COMPLETED: 6 };
+                    if (st === 'CANCELED' || st === 'CANCELLED') {
+                      return `<div class="req-stepper-canceled">${isAr ? 'هذا الطلب ملغي' : 'This request is canceled'}</div>`;
+                    }
+                    const cur = order[st] ?? 0;
+                    return `<div class="req-stepper" role="list" aria-label="${isAr ? 'مراحل الطلب' : 'Request progress'}">` +
+                      steps.map((step, i) => `
+                        <div class="req-step ${i < cur ? 'done' : (i === cur ? 'current' : '')}" role="listitem">
+                          <span class="req-step-dot">${i < cur ? '<i class="fas fa-check"></i>' : (i + 1)}</span>
+                          <span class="req-step-label">${step[1]}</span>
+                        </div>`).join('<span class="req-step-line"></span>') +
+                      `</div>`;
+                  })()}
+
+                  <div class="req-payment-box">
+                    <span><i class="fas fa-wallet"></i> ${isAr ? 'الدفع:' : 'Payment:'}
+                      <b>${this._esc({ cash: isAr ? 'كاش' : 'Cash', card: isAr ? 'بطاقة' : 'Card',
+                        wallet: isAr ? 'محفظة' : 'Wallet', bank_transfer: isAr ? 'تحويل بنكي' : 'Bank transfer' }[r.payment_method] || (isAr ? 'لم تُختر بعد' : 'Not chosen'))}</b>
+                      · ${this._esc({ paid: isAr ? 'مدفوع ✓' : 'Paid ✓', pending: isAr ? 'قيد الانتظار' : 'Pending',
+                        unpaid: isAr ? 'غير مدفوع' : 'Unpaid', failed: isAr ? 'فشل' : 'Failed' }[r.payment_status || 'unpaid'] || r.payment_status)}
+                      ${(r.payment_amount || r.final_cost || r.estimate) ? `· <b>${this._esc(r.payment_amount || r.final_cost || r.estimate)} ${isAr ? 'ج.م' : 'EGP'}</b>` : ''}
+                    </span>
+                    ${!isTech && (r.payment_status || 'unpaid') !== 'paid' ? `
+                      <span class="req-payment-actions">
+                        <select id="payMethod_${r.id}" class="form-control" style="max-width: 170px;">
+                          <option value="cash" ${r.payment_method === 'cash' ? 'selected' : ''}>${isAr ? 'كاش عند الاستلام' : 'Cash on pickup'}</option>
+                          <option value="card" ${r.payment_method === 'card' ? 'selected' : ''}>${isAr ? 'بطاقة (قيد التفعيل)' : 'Card (pending)'}</option>
+                          <option value="wallet" ${r.payment_method === 'wallet' ? 'selected' : ''}>${isAr ? 'محفظة (قيد التفعيل)' : 'Wallet (pending)'}</option>
+                          <option value="bank_transfer" ${r.payment_method === 'bank_transfer' ? 'selected' : ''}>${isAr ? 'تحويل بنكي' : 'Bank transfer'}</option>
+                        </select>
+                        <button class="btn btn-outline btn-sm" onclick="app.custChoosePayment('${r.id}')">
+                          ${isAr ? 'حفظ طريقة الدفع' : 'Save method'}
+                        </button>
+                      </span>` : ''}
+                    ${isTech && r.payment_method === 'cash' && (r.payment_status || '') !== 'paid' ? `
+                      <button class="btn btn-outline btn-sm" onclick="app.techConfirmCash('${r.id}')">
+                        <i class="fas fa-money-bill-wave"></i> ${isAr ? 'تأكيد استلام الكاش' : 'Confirm cash received'}
+                      </button>` : ''}
                   </div>
 
                   <!-- Dynamic Action Boxes based on role & status -->

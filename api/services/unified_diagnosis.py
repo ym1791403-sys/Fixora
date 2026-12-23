@@ -103,6 +103,67 @@ _ORA_CLUSTER_LABELS = {
 }
 
 
+
+
+# --- Repair cost/time estimate (rough range, never a quote) ---
+# Base EGP ranges by fault component/domain for a typical Egyptian repair
+# shop (labor + common part). These are planning estimates only; the final
+# price is the technician's quote after physical inspection.
+_ESTIMATE_BASE_EGP = [
+    (("screen", "display", "lcd", "oled", "digitizer"), (800, 4500)),
+    (("battery",), (350, 1800)),
+    (("charging", "charge port", "usb port", "dock"), (300, 1200)),
+    (("motherboard", "logic board", "main board", "board"), (700, 3500)),
+    (("fan", "cooling", "heatsink", "overheating", "thermal"), (250, 900)),
+    (("keyboard",), (300, 1200)),
+    (("speaker", "microphone", "audio"), (250, 900)),
+    (("camera", "lens"), (400, 2000)),
+    (("hard drive", "ssd", "storage", "hdd", "nvme"), (600, 3000)),
+    (("ram", "memory"), (400, 1800)),
+    (("power supply", "psu"), (400, 1500)),
+    (("wifi", "antenna", "wireless"), (250, 800)),
+    (("liquid", "water damage"), (500, 3000)),
+    (("compressor",), (1500, 6000)),
+    (("motor", "pump", "belt"), (500, 2500)),
+]
+_ESTIMATE_CATEGORY_MULT = {
+    "Smartphone": 1.0, "Tablet": 1.1, "Laptop": 1.2, "Desktop Computer": 1.1,
+    "Gaming Console": 1.2, "Smart TV": 1.4, "Storage": 1.0, "Smartwatch": 0.8,
+    "Audio": 0.8, "Camera": 1.2, "Printer": 1.0, "Home Appliance": 1.3, "Other": 1.0,
+}
+_ESTIMATE_SEVERITY_MULT = {"low": 0.8, "moderate": 1.0, "high": 1.3, "critical": 1.6}
+
+def build_repair_estimate(category, component_text, severity, guide_minutes=None, difficulty=None):
+    """Rough EGP cost + time range. Clearly an estimate, not a price quote."""
+    hay = (component_text or "").lower()
+    low, high = 300, 1500
+    matched = None
+    for keys, rng in _ESTIMATE_BASE_EGP:
+        if any(k in hay for k in keys):
+            low, high = rng
+            matched = keys[0]
+            break
+    mult = _ESTIMATE_CATEGORY_MULT.get(category, 1.0) * _ESTIMATE_SEVERITY_MULT.get(severity, 1.0)
+    if (difficulty or "").lower() in ("difficult", "very difficult", "hard"):
+        mult *= 1.25
+    def _round50(v):
+        return int(round(v / 50.0) * 50)
+    cost_low, cost_high = _round50(low * mult), _round50(high * mult)
+    mins = int(guide_minutes) if guide_minutes else 45
+    time_low = max(15, int(round(mins * 0.75)))
+    time_high = max(time_low + 15, int(round(mins * 1.75)))
+    return {
+        "currency": "EGP",
+        "cost_low_egp": cost_low,
+        "cost_high_egp": cost_high,
+        "time_low_minutes": time_low,
+        "time_high_minutes": time_high,
+        "basis_component": matched,
+        "is_estimate_not_quote": True,
+        "note_ar": "تقدير تقريبي للاسترشاد فقط (قطعة + مصنعية) وليس سعرًا نهائيًا؛ السعر النهائي يحدده الفني بعد فحص الجهاز فعليًا.",
+        "note_en": "Rough planning estimate only (part + labor), not a final price; the technician sets the final quote after physically inspecting the device.",
+    }
+
 class UnifiedDiagnosisEngine:
     def __init__(self):
         self.openrepair = OpenRepairAnalysisService()
@@ -672,6 +733,19 @@ class UnifiedDiagnosisEngine:
             "required_tools_ar": tools_ar,
             "estimated_difficulty": matched_guide.get("difficulty", "moderate") if matched_guide else "moderate",
             "estimated_minutes": matched_guide.get("estimated_minutes", 30) if matched_guide else 30,
+            "repair_estimate": build_repair_estimate(
+                normalized_cat,
+                " ".join(component_terms + [prob_cat, (primary_domain or {}).get("domain", ""),
+                                            (matched_guide or {}).get("component", "")]),
+                severity,
+                guide_minutes=(matched_guide or {}).get("estimated_minutes"),
+                difficulty=(matched_guide or {}).get("difficulty"),
+            ),
+            "guide_match": {
+                "matched": bool(matched_guide),
+                "exact_model_match": exact_model_match,
+                "match_score": guide_lookup.get("match_score"),
+            },
             "safety_warnings_ar": [
                 primary_domain["fix_ar"] if (primary_domain and primary_domain["domain"] == "liquid_damage") else "تأكد دائماً من فصل مصدر التيار الكهربائي وفصل البطارية قبل فتح غطاء الجهاز.",
                 "استخدم أدوات عازلة وسوار تأريض (ESD) لتجنب تلف المكونات الحساسة بالكهرباء الساكنة.",
