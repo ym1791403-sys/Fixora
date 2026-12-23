@@ -99,21 +99,55 @@ def _relevance_score(g, query_tokens, component_terms=None):
         score += 3
     return score
 
+_BRAND_TOKENS = {"nintendo", "apple", "samsung", "sony", "microsoft",
+                 "dell", "hp", "lenovo", "asus", "acer"}
+
+def _canon_component(component):
+    t = str(component or "").lower()
+    if any(k in t for k in ("screen", "display", "lcd", "oled", "digitizer", "touchscreen")):
+        return "screen"
+    if "battery" in t or t.strip() == "cell":
+        return "battery"
+    return " ".join(_norm_tokens(t))
+
+def _guide_completeness(g):
+    score = 0.0
+    if g.get("thumbnail_url"):
+        score += 4
+    score += min(3.0, len(str(g.get("summary") or "")) / 80.0)
+    steps = g.get("step_count") or (len(g.get("steps") or []) if isinstance(g.get("steps"), list) else 0)
+    try:
+        score += min(3.0, float(steps) / 5.0)
+    except (TypeError, ValueError):
+        pass
+    if g.get("url"):
+        score += 0.5
+    return score
+
 def _dedupe_guides(guides):
-    """Drop duplicate guide ids and near-duplicate title+model+component rows."""
-    seen_ids, seen_keys, out = set(), set(), []
-    for g in guides:
-        gid = g.get("guide_id") or g.get("id")
-        if gid is not None and gid in seen_ids:
-            continue
-        key = "|".join(_norm_tokens(g.get("title"))[:8]) + "|" +               " ".join(_norm_tokens(g.get("device_model"))) + "|" +               " ".join(_norm_tokens(g.get("component")))
-        if key.strip("|") and key in seen_keys:
-            continue
-        if gid is not None:
-            seen_ids.add(gid)
-        seen_keys.add(key)
-        out.append(g)
-    return out
+    """Collapse duplicate guides, keeping the most complete entry.
+
+    Key is normalized title + device (brand prefixes ignored, so
+    "Game Boy Advance" and "Nintendo Game Boy Advance" collide) +
+    canonical part (screen/display/lcd are the same part). First-seen
+    position is preserved so relevance ordering stays stable.
+    """
+    best = {}
+    order = []
+    for g in guides or []:
+        title_key = " ".join(_norm_tokens(g.get("title")))
+        device_key = " ".join(t for t in _norm_tokens(g.get("device_model"))
+                               if t not in _BRAND_TOKENS)
+        key = f"{title_key}|{device_key}|{_canon_component(g.get('component'))}"
+        if not title_key:
+            gid = g.get("guide_id") or g.get("id")
+            key = f"id:{gid}" if gid is not None else f"row:{len(order)}"
+        if key not in best:
+            best[key] = g
+            order.append(key)
+        elif _guide_completeness(g) > _guide_completeness(best[key]):
+            best[key] = g
+    return [best[k] for k in order]
 
 class MyFixitGuideRetrievalService:
     def __init__(self):
@@ -134,7 +168,7 @@ class MyFixitGuideRetrievalService:
         try:
             # Fetch a wider candidate pool so relevance ranking + dedupe happen
             # before pagination (previously: id order, duplicates included).
-            pool_limit = min(100, max(limit + offset, (limit + offset) * 4, 40)) if (query or component) else limit
+            pool_limit = min(240, max(limit + offset, (limit + offset) * 4, 60)) if (query or component) else limit
             res = search_repair_guides(
                 query=query,
                 category=category,

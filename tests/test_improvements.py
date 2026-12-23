@@ -101,4 +101,51 @@ check("estimate labeled not a quote", est["is_estimate_not_quote"] is True and "
 est_critical = build_repair_estimate("Smartphone", "screen display", "critical", guide_minutes=40)
 check("critical severity raises estimate", est_critical["cost_high_egp"] > est["cost_high_egp"])
 
+
+# --- Live bug 1: Cairo governorate filter must match Cairo-located listings ---
+# Stub fastapi + admin router so marketplace imports without the web stack.
+fastapi = types.ModuleType("fastapi")
+class _Router:
+    def __init__(self, *a, **kw): pass
+    def get(self, *a, **kw):
+        return lambda fn: fn
+    def post(self, *a, **kw):
+        return lambda fn: fn
+fastapi.APIRouter = _Router
+fastapi.HTTPException = type("HTTPException", (Exception,), {})
+fastapi.Query = lambda default=None, **kw: default
+fastapi.Request = object
+sys.modules.setdefault("fastapi", fastapi)
+admin_mod = types.ModuleType("api.routers.admin")
+sys.modules.setdefault("api.routers.admin", admin_mod)
+from api.routers.marketplace import _matches_city_filter
+
+check("Cairo filter matches Nasr City in address",
+      _matches_city_filter("", "Nasr City, Abbas El Akkad St", "Cairo"))
+check("Arabic Cairo filter matches Maadi city",
+      _matches_city_filter("Maadi", "", "القاهرة"))
+check("Cairo filter matches Heliopolis Arabic address",
+      _matches_city_filter("الفيوم", "مصر الجديدة", "القاهرة"))
+check("Cairo filter rejects Fayoum listing",
+      not _matches_city_filter("Fayoum", "شارع الجمهورية", "Cairo"))
+check("all filter matches everything",
+      _matches_city_filter("Fayoum", "", "all"))
+
+# --- Live bug 2: duplicate guides (same title, variant model/component) ---
+dup_guides = [
+    {"guide_id": 21, "title": "Game Boy Advance Screen Replacement",
+     "device_model": "Game Boy Advance", "component": "Screen"},
+    {"guide_id": 22, "title": "Game Boy Advance Screen Replacement",
+     "device_model": "Nintendo Game Boy Advance", "component": "Display",
+     "thumbnail_url": "img", "summary": "Full steps with photos " * 6, "step_count": 18},
+    {"guide_id": 23, "title": "Game Boy Advance Screen Replacement",
+     "device_model": "Game Boy Advance", "component": "LCD"},
+    {"guide_id": 24, "title": "Game Boy Advance Battery Replacement",
+     "device_model": "Game Boy Advance", "component": "Battery"},
+]
+deduped = _dedupe_guides(dup_guides)
+check("screen duplicates collapse to one", len(deduped) == 2)
+check("most complete duplicate kept", deduped[0]["guide_id"] == 22)
+check("different part kept separate", deduped[1]["guide_id"] == 24)
+
 print(f"\n{passed} checks passed")
