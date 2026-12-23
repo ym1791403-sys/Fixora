@@ -652,9 +652,11 @@ window.SupabaseBridge = {
       + Math.min(3, Number(g.step_count || (Array.isArray(g.steps) ? g.steps.length : 0)) / 5);
     const best = new Map();
     (guides || []).forEach((g, idx) => {
-      const key = norm(g.title_en || g.title) + "|" +
-        norm(g.device_model).replace(brand, "").replace(/\s+/g, " ").trim() + "|" +
-        canonPart(g.component);
+      const devKey = norm(g.device_model).replace(brand, "").replace(/\s+/g, " ").trim();
+      const partKey = canonPart(g.component);
+      const key = (devKey && partKey)
+        ? devKey + "|" + partKey
+        : "title:" + norm(g.title_en || g.title) + "|" + devKey;
       const prev = best.get(key);
       if (!prev) best.set(key, { g, idx });
       else if (completeness(g) > completeness(prev.g)) best.set(key, { g, idx: prev.idx });

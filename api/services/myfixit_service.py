@@ -127,10 +127,15 @@ def _guide_completeness(g):
 def _dedupe_guides(guides):
     """Collapse duplicate guides, keeping the most complete entry.
 
-    Key is normalized title + device (brand prefixes ignored, so
-    "Game Boy Advance" and "Nintendo Game Boy Advance" collide) +
-    canonical part (screen/display/lcd are the same part). First-seen
-    position is preserved so relevance ordering stays stable.
+    Key is device (brand prefixes ignored) + canonical part ONLY.
+    Live data proved title variants defeat a title-based key: the same
+    repair appears as "Game Boy Advance Screen Replacement", "... LCD
+    Screen Replacement", "... Buttons and LCD Screen Replacement" and
+    "... LCD Screen and Front Cover Replacement" (ids 2002/2010/2012/
+    2014), all with one identical Arabic title. Screen/display/lcd are
+    the same part. Guides with no component fall back to title so
+    distinct no-part guides for one device are not collapsed.
+    First-seen position is preserved so relevance ordering stays stable.
     """
     best = {}
     order = []
@@ -138,8 +143,12 @@ def _dedupe_guides(guides):
         title_key = " ".join(_norm_tokens(g.get("title")))
         device_key = " ".join(t for t in _norm_tokens(g.get("device_model"))
                                if t not in _BRAND_TOKENS)
-        key = f"{title_key}|{device_key}|{_canon_component(g.get('component'))}"
-        if not title_key:
+        part_key = _canon_component(g.get("component"))
+        if device_key and part_key:
+            key = f"{device_key}|{part_key}"
+        elif title_key:
+            key = f"title:{title_key}|{device_key}"
+        else:
             gid = g.get("guide_id") or g.get("id")
             key = f"id:{gid}" if gid is not None else f"row:{len(order)}"
         if key not in best:

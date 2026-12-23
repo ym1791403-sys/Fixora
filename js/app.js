@@ -2125,9 +2125,14 @@ class ByteForceApp {
           + Math.min(3, Number(g.step_count || (Array.isArray(g.steps) ? g.steps.length : 0)) / 5);
         const _bestGuide = new Map();
         (_rawGuides || []).forEach((g, idx) => {
-          const key = _normGuideText(g.title_en || g.title) + "|" +
-            _normGuideText(g.device_model).replace(/\b(nintendo|apple|samsung|sony|microsoft|dell|hp|lenovo|asus|acer)\b/g, "").replace(/\s+/g, " ").trim() + "|" +
-            _canonPart(g.component);
+          // Device + canonical part only: live title variants ("Screen" /
+          // "LCD Screen" / "Buttons and LCD Screen" ...) defeated the old
+          // title-based key and showed as Arabic-title duplicates.
+          const _devKey = _normGuideText(g.device_model).replace(/\b(nintendo|apple|samsung|sony|microsoft|dell|hp|lenovo|asus|acer)\b/g, "").replace(/\s+/g, " ").trim();
+          const _partKey = _canonPart(g.component);
+          const key = (_devKey && _partKey)
+            ? _devKey + "|" + _partKey
+            : "title:" + _normGuideText(g.title_en || g.title) + "|" + _devKey;
           const prev = _bestGuide.get(key);
           if (!prev) _bestGuide.set(key, { g, idx });
           else if (_guideCompleteness(g) > _guideCompleteness(prev.g)) _bestGuide.set(key, { g, idx: prev.idx });
@@ -2466,6 +2471,10 @@ class ByteForceApp {
           </div>
 
           <!-- Technicians Grid (Platform Verified Centers) -->
+          <h2 style="font-size: 21px; margin: 0 0 16px 0; color: var(--color-text-main);">
+            <i class="fas fa-check-circle" style="color: var(--color-success);"></i>
+            ${isAr ? 'مراكز وفنيون معتمدون على ByteForce' : 'ByteForce Verified Centers & Technicians'}
+          </h2>
           <div id="techGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 24px;">
             <div style="text-align: center; grid-column: 1/-1; padding: 40px; color: var(--color-text-muted);">
               <i class="fas fa-spinner fa-spin fa-2x"></i>
@@ -2719,10 +2728,15 @@ class ByteForceApp {
           grid.innerHTML = `
             <div class="card" style="text-align: center; grid-column: 1/-1; padding: 48px 24px; background: var(--color-card); border: 1px solid var(--color-border);">
               <i class="fas fa-tools" style="font-size: 34px; color: var(--color-accent); margin-bottom: 14px;"></i>
-              <h3 style="color: var(--color-text-main); font-size: 18px; margin-bottom: 8px;">${isAr ? 'لا توجد مراكز أو فنيون معتمدون مطابقون لهذا البحث حالياً' : 'No verified technicians or repair centers match right now'}</h3>
-              <p style="color: #94A3B8; font-size: 13.5px; max-width: 520px; margin: 0 auto 20px;">
-                ${isAr ? 'نحن نعرض فقط الفنيين ومراكز الصيانة الحقيقية التي تم التحقق منها واعتمادها من قِبل الإدارة (بدون أي بيانات افتراضية).' : 'Only authentic repair centers and certified technicians verified and approved by administration appear here.'}
+              <h3 style="color: var(--color-text-main); font-size: 18px; margin-bottom: 8px;">${city !== "all"
+                ? (isAr ? `لا توجد مراكز معتمدة في ${cityEl.options[cityEl.selectedIndex]?.text || city} بعد` : `No verified centers in ${city} yet`)
+                : (isAr ? 'لا توجد مراكز أو فنيون معتمدون مطابقون لهذا البحث حالياً' : 'No verified technicians or repair centers match right now')}</h3>
+              <p style="color: #94A3B8; font-size: 13.5px; max-width: 560px; margin: 0 auto 20px;">
+                ${isAr ? 'المعتمدون على ByteForce لسه محدودين، ومبنعرضش بيانات افتراضية. محلات الصيانة الحقيقية في المدينة المختارة موجودة تحت في قسم محلات الخريطة (غير مسجلة بالموقع).' : 'ByteForce verified centers are still limited and we never show fabricated listings. Real repair shops in the selected city are below in the map shops section (not registered on ByteForce).'}
               </p>
+              <button class="btn btn-outline btn-sm" style="margin-inline-end: 8px;" onclick="document.getElementById('nearbyPublicShopsSection')?.scrollIntoView({behavior:'smooth'})">
+                <i class="fas fa-map-pin"></i> ${isAr ? 'شوف محلات الصيانة في المدينة دي' : 'See repair shops in this city'}
+              </button>
               <button class="btn btn-primary btn-sm" onclick="app.showAuthModal('register', 'technician')">
                 <i class="fas fa-user-plus"></i> ${isAr ? 'سجل كفني أو مركز صيانة معتمد' : 'Register as a Technician or Repair Center'}
               </button>
